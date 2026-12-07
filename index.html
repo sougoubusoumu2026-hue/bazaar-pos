@@ -377,7 +377,7 @@
     <div style="margin-bottom:12px">
       <div style="font-size:11px;opacity:0.7;margin-bottom:6px;letter-spacing:0.06em;text-transform:uppercase;font-weight:700;">お客様の種別</div>
       <div style="display:flex;gap:6px">
-        <button id="typeBtn-parent" onclick="setCustomerType('parent')" style="flex:1;padding:10px 2px;border-radius:10px;border:2px solid rgba(255,255,255,0.3);background:transparent;color:rgba(255,255,255,0.8);font-size:12px;font-weight:700;font-family:Noto Sans JP,sans-serif;cursor:pointer;transition:all 0.2s;">👪️<br>保護者</button>
+        <button id="typeBtn-parent" onclick="setCustomerType('parent')" style="flex:1;padding:10px 2px;border-radius:10px;border:2px solid rgba(255,255,255,0.3);background:transparent;color:rgba(255,255,255,0.8);font-size:12px;font-weight:700;font-family:Noto Sans JP,sans-serif;cursor:pointer;transition:all 0.2s;">🧑<br>保護者</button>
         <button id="typeBtn-community" onclick="setCustomerType('community')" style="flex:1;padding:10px 2px;border-radius:10px;border:2px solid rgba(255,255,255,0.3);background:transparent;color:rgba(255,255,255,0.8);font-size:12px;font-weight:700;font-family:Noto Sans JP,sans-serif;cursor:pointer;transition:all 0.2s;">🏘️<br>地域の方</button>
         <button id="typeBtn-teacher" onclick="setCustomerType('teacher')" style="flex:1;padding:10px 2px;border-radius:10px;border:2px solid rgba(255,255,255,0.3);background:transparent;color:rgba(255,255,255,0.8);font-size:12px;font-weight:700;font-family:Noto Sans JP,sans-serif;cursor:pointer;transition:all 0.2s;">👩‍🏫<br>教員</button>
       </div>
@@ -727,7 +727,7 @@ function renderHistory() {
       <div class="history-change">お釣り ¥${s.change.toLocaleString()}${s.isHalfPrice ? ' <span style="color:#52b788">👩‍🏫 教員半額</span>' : ''}</div>
       <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${
         s.customerType === 'community' ? '🏘️ 地域の方' :
-        s.customerType === 'teacher' ? '👩‍🏫 教員' : '👪️ 保護者'
+        s.customerType === 'teacher' ? '👩‍🏫 教員' : '🧑 保護者'
       }</div>
     </div>`).join('');
 }
@@ -741,7 +741,7 @@ function renderSummary() {
   document.getElementById('summaryAvg').textContent = count ? '¥' + Math.round(total/count).toLocaleString() : '¥0';
 
   // 客層別集計
-  const typeLabels = { parent: '👪️ 保護者', community: '🏘️ 地域の方', teacher: '👩‍🏫 教員' };
+  const typeLabels = { parent: '🧑 保護者', community: '🏘️ 地域の方', teacher: '👩‍🏫 教員' };
   const typeMap = { parent: {count:0, total:0, items:0}, community: {count:0, total:0, items:0}, teacher: {count:0, total:0, items:0} };
   sales.forEach(s => {
     const t = s.customerType || 'parent';
