@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bazaar-pos-v1';
+const CACHE_NAME = 'bazaar-pos-v2';
 const URLS = [
   '/bazaar-pos/',
   '/bazaar-pos/index.html',
@@ -8,7 +8,7 @@ const URLS = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(URLS))
+    caches.open(CACHE_NAME).then(cache => cache.addAll(URLS)).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -22,17 +22,16 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
+// ネットにつながるときは常に最新を取得し、つながらない時（会場など）は保存済みを使う
 self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then(cached => {
-      return cached || fetch(event.request).then(response => {
-        // Cache successful responses
-        if (response && response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-        }
-        return response;
-      }).catch(() => cached);
-    })
+    fetch(event.request).then(response => {
+      if (response && response.status === 200) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(event.request))
   );
 });
