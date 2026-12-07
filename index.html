@@ -288,6 +288,20 @@
 .camera-hint strong { color:var(--amber-light); }
 
 .badge { display: inline-block; background: var(--amber); color: var(--green); font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 10px; margin-left: 6px; }
+
+/* 会計確認ダイアログ */
+.confirm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:300;padding:20px}
+.confirm-overlay.open{display:flex}
+.confirm-box{background:#fff;border-radius:20px;padding:22px 20px;width:100%;max-width:360px;text-align:center}
+.confirm-title{font-size:15px;color:#666;margin-bottom:12px}
+.confirm-row{display:flex;justify-content:space-between;font-size:17px;padding:6px 4px;color:#333}
+.confirm-change{margin:12px 0 18px;padding:14px;border-radius:14px;background:#fff7d6}
+.confirm-change .lbl{font-size:14px;color:#8a6d00}
+.confirm-change .amt{font-size:44px;font-weight:800;color:#d97706;line-height:1.2}
+.confirm-btns{display:flex;gap:10px}
+.confirm-btns button{flex:1;border:none;border-radius:14px;padding:16px 0;font-size:17px;font-weight:700;font-family:inherit}
+.confirm-back{background:#e5e7eb;color:#333}
+.confirm-ok{background:#f97316;color:#fff}
 </style>
 </head>
 <body>
@@ -371,13 +385,13 @@
 
     <div class="payment-row">
       <span class="payment-label">お預かり</span>
-      <input class="payment-input" id="paymentInput" type="number" inputmode="numeric" placeholder="0" oninput="updateChange()">
+      <input class="payment-input" id="paymentInput" type="number" inputmode="numeric" placeholder="0" oninput="updateChange()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">
     </div>
     <div class="change-display">
       <span class="change-label">お釣り</span>
       <span class="change-amount" id="changeAmount">—</span>
     </div>
-    <button class="complete-btn" id="completeBtn" onclick="completeSale()" disabled>会計完了　✓</button>
+    <button class="complete-btn" id="completeBtn" onclick="openConfirm()" disabled>会計完了　✓</button>
   </div>
 </div>
 
@@ -445,6 +459,18 @@
   </div>
 </div>
 
+<div class="confirm-overlay" id="confirmOverlay">
+  <div class="confirm-box">
+    <div class="confirm-title">金額を確認してください</div>
+    <div class="confirm-row"><span>合計</span><b id="cfTotal"></b></div>
+    <div class="confirm-row"><span>お預かり</span><b id="cfPaid"></b></div>
+    <div class="confirm-change"><div class="lbl">お釣り</div><div class="amt" id="cfChange"></div></div>
+    <div class="confirm-btns">
+      <button class="confirm-back" onclick="closeConfirm()">← 修正する</button>
+      <button class="confirm-ok" onclick="completeSale()">確定 ✓</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -496,6 +522,7 @@ let scanning = false;
 let codeReader = null;
 
 async function openCamera() {
+  unlockAudio();
   document.getElementById('cameraModal').classList.add('open');
   if (scanning) return;
   scanning = true;
@@ -636,8 +663,24 @@ function updateChange() {
   }
 }
 
+// ===== CONFIRM =====
+function openConfirm() {
+  const subtotal = cart.reduce((s, i) => s + i.price, 0);
+  const total = isHalfPrice ? Math.floor(subtotal / 2) : subtotal;
+  const paid = parseInt(document.getElementById('paymentInput').value) || 0;
+  if (paid < total) { showToast('お預かり金額が不足しています'); return; }
+  document.getElementById('cfTotal').textContent = '¥' + total.toLocaleString();
+  document.getElementById('cfPaid').textContent = '¥' + paid.toLocaleString();
+  document.getElementById('cfChange').textContent = '¥' + (paid - total).toLocaleString();
+  document.getElementById('confirmOverlay').classList.add('open');
+}
+function closeConfirm() {
+  document.getElementById('confirmOverlay').classList.remove('open');
+}
+
 // ===== COMPLETE =====
 function completeSale() {
+  closeConfirm();
   const subtotal = cart.reduce((s, i) => s + i.price, 0);
   const total = isHalfPrice ? Math.floor(subtotal / 2) : subtotal;
   const paid = parseInt(document.getElementById('paymentInput').value) || 0;
@@ -656,7 +699,6 @@ function completeSale() {
   document.getElementById('paymentInput').value = '';
   renderCart();
   updateHeader();
-  playBeep('complete');
   playSound('complete');
   showToast(`✅ 会計完了！　お釣り ¥${(paid - total).toLocaleString()}`);
 }
@@ -870,65 +912,71 @@ function showToast(msg) {
 }
 
 // ===== SOUND =====
-function playBeep(type) {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (type === 'scan') {
-      // QR読み取り音：短いビープ
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.frequency.value = 880;
-      osc.type = 'sine';
-      gain.gain.setValueAtTime(0.3, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.15);
-    } else if (type === 'complete') {
-      // 会計完了音：ポンポンと2音
-      [0, 0.18].forEach((delay, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.frequency.value = i === 0 ? 659 : 880;
-        osc.type = 'sine';
-        gain.gain.setValueAtTime(0.3, ctx.currentTime + delay);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.18);
-        osc.start(ctx.currentTime + delay);
-        osc.stop(ctx.currentTime + delay + 0.18);
-      });
-    }
-  } catch(e) {}
+// 音声の仕組みは1つだけ作って使い回す（iPhoneは作りすぎると鳴らなくなるため）
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  return audioCtx;
 }
 
-// ===== SOUND =====
+// 画面をタッチした時に音を使える状態にしておく（iPhoneの制限対策）
+function unlockAudio() {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx || ctx.state === 'running') return;
+    if (ctx.resume) ctx.resume();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    o.connect(g); g.connect(ctx.destination);
+    o.start(0); o.stop(ctx.currentTime + 0.01);
+  } catch(e) {}
+}
+['touchstart', 'touchend', 'click'].forEach(ev =>
+  document.addEventListener(ev, unlockAudio, { passive: true })
+);
+
 function playSound(type) {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (type === 'scan') {
-      // QR読み取り音：短いビープ
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.frequency.value = 1200;
-      osc.type = 'sine';
-      gain.gain.setValueAtTime(0.3, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.15);
-    } else if (type === 'complete') {
-      // 会計完了音：ポポン♪
-      [0, 0.12].forEach((delay, i) => {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const start = () => {
+      const t0 = ctx.currentTime;
+      if (type === 'scan') {
+        // QR読み取り音：ピッ
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.connect(gain); gain.connect(ctx.destination);
-        osc.frequency.value = i === 0 ? 880 : 1100;
+        osc.frequency.value = 1200;
         osc.type = 'sine';
-        gain.gain.setValueAtTime(0.3, ctx.currentTime + delay);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.2);
-        osc.start(ctx.currentTime + delay);
-        osc.stop(ctx.currentTime + delay + 0.2);
-      });
+        gain.gain.setValueAtTime(0.3, t0);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
+        osc.start(t0);
+        osc.stop(t0 + 0.15);
+      } else if (type === 'complete') {
+        // 会計完了音：ポポン♪
+        [0, 0.12].forEach((delay, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.frequency.value = i === 0 ? 880 : 1100;
+          osc.type = 'sine';
+          gain.gain.setValueAtTime(0.3, t0 + delay);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + delay + 0.2);
+          osc.start(t0 + delay);
+          osc.stop(t0 + delay + 0.2);
+        });
+      }
+    };
+    if (ctx.state === 'suspended' && ctx.resume) {
+      const r = ctx.resume();
+      if (r && r.then) r.then(start).catch(() => {}); else start();
+    } else {
+      start();
     }
   } catch(e) {}
 }
