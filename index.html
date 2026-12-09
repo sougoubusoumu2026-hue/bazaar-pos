@@ -496,7 +496,8 @@ body.sale-mode .sale-banner{display:block}
 <div class="confirm-overlay" id="confirmOverlay">
   <div class="confirm-box">
     <div class="confirm-title">金額を確認してください</div>
-    <div class="confirm-row"><span>合計</span><b id="cfTotal"></b></div>
+    <div class="confirm-row"><span>合計点数</span><b id="cfCount"></b></div>
+    <div class="confirm-row"><span>合計金額</span><b id="cfTotal"></b></div>
     <div class="confirm-row"><span>お預かり</span><b id="cfPaid"></b></div>
     <div class="confirm-change"><div class="lbl">お釣り</div><div class="amt" id="cfChange"></div></div>
     <div class="confirm-btns">
@@ -785,6 +786,7 @@ function openConfirm() {
   const total = calcTotal(subtotal);
   const paid = parseInt(document.getElementById('paymentInput').value) || 0;
   if (paid < total) { showToast('お預かり金額が不足しています'); return; }
+  document.getElementById('cfCount').textContent = cart.length + ' 点';
   document.getElementById('cfTotal').textContent = '¥' + total.toLocaleString();
   document.getElementById('cfPaid').textContent = '¥' + paid.toLocaleString();
   document.getElementById('cfChange').textContent = '¥' + (paid - total).toLocaleString();
