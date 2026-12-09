@@ -302,6 +302,19 @@
 .confirm-btns button{flex:1;border:none;border-radius:14px;padding:16px 0;font-size:17px;font-weight:700;font-family:inherit}
 .confirm-back{background:#e5e7eb;color:#333}
 .confirm-ok{background:#f97316;color:#fff}
+
+/* タイムセール */
+body.sale-mode{--green:#a61e2d;--green-mid:#c0392b;--green-light:#ffb3b8}
+body.sale-mode{background:#fff3f3}
+.sale-banner{display:none;background:linear-gradient(90deg,#ffd23f,#ff9f1c);color:#7a1020;text-align:center;font-weight:900;font-size:16px;padding:8px 10px;letter-spacing:.08em}
+body.sale-mode .sale-banner{display:block}
+.sale-input{width:90px;padding:12px;font-size:20px;font-weight:700;text-align:center;border:2px solid #ddd;border-radius:12px;font-family:inherit}
+.sale-quick{display:flex;gap:8px;margin:10px 0 14px;flex-wrap:wrap}
+.sale-quick button{flex:1;min-width:56px;padding:10px 0;border:2px solid #e5e7eb;border-radius:10px;background:#fff;font-size:15px;font-weight:700;font-family:inherit}
+.sale-uniform{display:flex;align-items:center;gap:10px;padding:12px;margin-bottom:12px;background:#fff7ed;border-radius:12px;font-size:14px;line-height:1.5}
+.sale-uniform input{width:22px;height:22px;flex-shrink:0}
+.sale-main-btn{width:100%;padding:16px;border:none;border-radius:14px;font-size:17px;font-weight:800;font-family:inherit;color:#fff;background:#d9480f}
+.sale-main-btn.on{background:#555}
 </style>
 </head>
 <body>
@@ -345,6 +358,8 @@
   <div class="tab" onclick="showTab('summary')" id="tab-summary">集計</div>
   <div class="tab" onclick="showTab('settings')" id="tab-settings">設定</div>
 </div>
+
+<div class="sale-banner" id="saleBanner">🔥 タイムセール中　<span id="saleBannerPct"></span> OFF 🔥</div>
 
 <!-- REGISTER -->
 <div id="page-register" class="content">
@@ -445,11 +460,30 @@
 <!-- SETTINGS -->
 <div id="page-settings" class="content" style="display:none">
   <div class="settings-block">
+    <div class="section-label">タイムセール</div>
+    <div style="font-size:13px;color:var(--text-muted);line-height:1.8;margin-bottom:10px">割引率を入れて開始すると、レジの合計金額が割り引かれます。<br>※教員の半額とは重ねません（教員は半額のまま）。</div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span style="font-size:14px;font-weight:700">割引率</span>
+      <input class="sale-input" id="salePctInput" type="number" inputmode="numeric" min="1" max="99" placeholder="20" oninput="onSalePctInput()">
+      <span style="font-size:18px;font-weight:700">％ OFF</span>
+    </div>
+    <div class="sale-quick">
+      <button onclick="setSalePct(10)">10%</button>
+      <button onclick="setSalePct(20)">20%</button>
+      <button onclick="setSalePct(30)">30%</button>
+      <button onclick="setSalePct(50)">50%</button>
+    </div>
+    <label class="sale-uniform" id="saleUniformRow">
+      <input type="checkbox" id="saleUniformChk" onchange="onUniformChange()">
+      <span>商品名に「制服」を含む商品も<b>タイムセール対象にする</b></span>
+    </label>
+    <button class="sale-main-btn" id="saleToggleBtn" onclick="toggleTimeSale()">🔥 タイムセールを開始</button>
+    <div style="font-size:12px;color:var(--text-muted);margin-top:8px">端数は切り捨てです。開始・終了はいつでも切り替えられます。</div>
+  </div>
+  <div class="settings-block">
     <div class="section-label">QRコードの形式</div>
     <div style="font-size:13px;color:var(--text-muted);line-height:2.2">
-      <div>📌 <code>3000</code> → ¥3,000（数字のみ・推奨）</div>
       <div>📌 <code>制服上:3000</code> → 商品名付き</div>
-      <div>📌 <code>¥3000</code> → ¥マーク付きも対応</div>
     </div>
   </div>
   <div class="settings-block">
@@ -480,6 +514,72 @@ let sales = JSON.parse(localStorage.getItem('bazaar_sales') || '[]');
 let isHalfPrice = false;
 let customerType = 'parent'; // 'parent' | 'community' | 'teacher'
 
+// ===== TIME SALE =====
+let timeSale = (function(){ try { return JSON.parse(localStorage.getItem('bazaar_timesale') || '{}'); } catch(e) { return {}; } })();
+let saleOn = !!timeSale.on;
+let salePct = parseInt(timeSale.pct) || 0;
+let saleUniform = !!timeSale.uniform; // 制服もセール対象にするか（初期値：対象外）
+function isUniformItem(it) { return String(it.name || '').indexOf('制服') !== -1; }
+// 現在適用中の割引率（教員の半額が優先。タイムセールとは重ねない）
+function activeSalePct() { return (saleOn && !isHalfPrice && salePct > 0) ? salePct : 0; }
+// セール対象の金額（制服を対象外にしている場合は除く）
+function saleBase() {
+  return cart.reduce((s, i) => s + ((saleUniform || !isUniformItem(i)) ? i.price : 0), 0);
+}
+function calcTotal(subtotal) {
+  if (isHalfPrice) return Math.floor(subtotal / 2);
+  const pct = activeSalePct();
+  if (!pct) return subtotal;
+  const base = saleBase();
+  return (subtotal - base) + Math.floor(base * (100 - pct) / 100);
+}
+// 実際に割引が効いている割引率（対象商品がないときは0）
+function appliedSalePct() { return (activeSalePct() && saleBase() > 0) ? activeSalePct() : 0; }
+function saveTimeSale() { localStorage.setItem('bazaar_timesale', JSON.stringify({ on: saleOn, pct: salePct, uniform: saleUniform })); }
+function applyTimeSaleUI() {
+  document.body.classList.toggle('sale-mode', saleOn && salePct > 0);
+  document.getElementById('saleBannerPct').textContent = salePct + '%';
+  const btn = document.getElementById('saleToggleBtn');
+  if (btn) {
+    btn.textContent = saleOn ? '⏹ タイムセールを終了' : '🔥 タイムセールを開始';
+    btn.classList.toggle('on', saleOn);
+  }
+  const chk = document.getElementById('saleUniformChk');
+  if (chk) chk.checked = saleUniform;
+  const inp = document.getElementById('salePctInput');
+  if (inp && document.activeElement !== inp) inp.value = salePct || '';
+  renderCart();
+}
+function onUniformChange() {
+  saleUniform = document.getElementById('saleUniformChk').checked;
+  saveTimeSale();
+  renderCart();
+}
+function onSalePctInput() {
+  const v = parseInt(document.getElementById('salePctInput').value) || 0;
+  salePct = Math.max(0, Math.min(99, v));
+  saveTimeSale();
+  if (saleOn) applyTimeSaleUI();
+}
+function setSalePct(n) {
+  salePct = n; saveTimeSale();
+  document.getElementById('salePctInput').value = n;
+  if (saleOn) applyTimeSaleUI();
+}
+function toggleTimeSale() {
+  if (!saleOn) {
+    const v = parseInt(document.getElementById('salePctInput').value) || 0;
+    if (v < 1 || v > 99) { showToast('割引率を1〜99で入力してください'); return; }
+    salePct = v; saleOn = true;
+    showToast('🔥 タイムセール開始　' + salePct + '%OFF');
+  } else {
+    saleOn = false;
+    showToast('タイムセールを終了しました');
+  }
+  saveTimeSale();
+  applyTimeSaleUI();
+}
+
 function setCustomerType(type) {
   customerType = type;
   // 教員選択時は半額ON、それ以外はOFF
@@ -489,9 +589,9 @@ function setCustomerType(type) {
     const btn = document.getElementById('typeBtn-' + t);
     if (!btn) return;
     if (t === type) {
-      btn.style.background = '#52b788';
-      btn.style.color = '#1a4731';
-      btn.style.border = '2px solid #52b788';
+      btn.style.background = 'var(--green-light)';
+      btn.style.color = 'var(--green)';
+      btn.style.border = '2px solid var(--green-light)';
     } else {
       btn.style.background = 'transparent';
       btn.style.color = 'rgba(255,255,255,0.8)';
@@ -617,7 +717,7 @@ function removeItem(idx) { cart.splice(idx, 1); renderCart(); }
 
 function renderCart() {
   const subtotal = cart.reduce((s, i) => s + i.price, 0);
-  const total = isHalfPrice ? Math.floor(subtotal / 2) : subtotal;
+  const total = calcTotal(subtotal);
   const list = document.getElementById('cartList');
   list.innerHTML = cart.length === 0
     ? '<div class="cart-empty">📷 QRコードを読み取るか<br>手動で商品を追加してください</div>'
@@ -630,6 +730,11 @@ function renderCart() {
   const label = document.getElementById('totalLabel');
   if (isHalfPrice && cart.length > 0) {
     label.innerHTML = '合計 <span style="font-size:11px;opacity:0.7">（定価 ¥' + subtotal.toLocaleString() + ' → 半額）</span>';
+  } else if (activeSalePct() && cart.length > 0) {
+    const excluded = (!saleUniform && cart.some(isUniformItem)) ? '・制服は対象外' : '';
+    label.innerHTML = appliedSalePct()
+      ? '合計 <span style="font-size:11px;opacity:0.7">（定価 ¥' + subtotal.toLocaleString() + ' → ' + activeSalePct() + '%OFF' + excluded + '）</span>'
+      : '合計 <span style="font-size:11px;opacity:0.7">（セール対象なし' + excluded + '）</span>';
   } else {
     label.textContent = '合計金額';
   }
@@ -651,7 +756,7 @@ function addManual() {
 // ===== PAYMENT =====
 function updateChange() {
   const subtotal = cart.reduce((s, i) => s + i.price, 0);
-  const total = isHalfPrice ? Math.floor(subtotal / 2) : subtotal;
+  const total = calcTotal(subtotal);
   const paid = parseInt(document.getElementById('paymentInput').value) || 0;
   const el = document.getElementById('changeAmount');
   if (!document.getElementById('paymentInput').value) {
@@ -666,7 +771,7 @@ function updateChange() {
 // ===== CONFIRM =====
 function openConfirm() {
   const subtotal = cart.reduce((s, i) => s + i.price, 0);
-  const total = isHalfPrice ? Math.floor(subtotal / 2) : subtotal;
+  const total = calcTotal(subtotal);
   const paid = parseInt(document.getElementById('paymentInput').value) || 0;
   if (paid < total) { showToast('お預かり金額が不足しています'); return; }
   document.getElementById('cfTotal').textContent = '¥' + total.toLocaleString();
@@ -682,7 +787,7 @@ function closeConfirm() {
 function completeSale() {
   closeConfirm();
   const subtotal = cart.reduce((s, i) => s + i.price, 0);
-  const total = isHalfPrice ? Math.floor(subtotal / 2) : subtotal;
+  const total = calcTotal(subtotal);
   const paid = parseInt(document.getElementById('paymentInput').value) || 0;
   if (paid < total) { showToast('お預かり金額が不足しています'); return; }
   const finalType = isHalfPrice ? 'teacher' : customerType;
@@ -690,7 +795,7 @@ function completeSale() {
     id: Date.now(),
     time: new Date().toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit'}),
     items: [...cart], total, paid, change: paid - total,
-    isHalfPrice, subtotal,
+    isHalfPrice, subtotal, salePct: appliedSalePct(),
     customerType: finalType
   });
   save();
@@ -724,7 +829,7 @@ function renderHistory() {
       </div>
       <div class="history-total">¥${s.total.toLocaleString()}</div>
       <div class="history-items-list">${s.items.map(it => `${it.name} ¥${it.price}`).join(' · ')}</div>
-      <div class="history-change">お釣り ¥${s.change.toLocaleString()}${s.isHalfPrice ? ' <span style="color:#52b788">👩‍🏫 教員半額</span>' : ''}</div>
+      <div class="history-change">お釣り ¥${s.change.toLocaleString()}${s.isHalfPrice ? ' <span style="color:#52b788">👩‍🏫 教員半額</span>' : ''}${s.salePct ? ' <span style="color:#d9480f">🔥 タイムセール' + s.salePct + '%OFF</span>' : ''}</div>
       <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${
         s.customerType === 'community' ? '🏘️ 地域の方' :
         s.customerType === 'teacher' ? '👩‍🏫 教員' : '👫 保護者'
@@ -886,10 +991,10 @@ function exportSummaryCSV() {
 function exportCSV() {
   if (!sales.length) { showToast('データがありません'); return; }
   const typeLabels = { parent: '保護者', community: '地域の方', teacher: '教員' };
-  let csv = '取引番号,時刻,客層,合計,お預かり,お釣り,商品\n';
+  let csv = '取引番号,時刻,客層,合計,お預かり,お釣り,商品,割引\n';
   sales.forEach((s, i) => {
     const typeName = typeLabels[s.customerType || 'parent'];
-    csv += `${i+1},${s.time},${typeName},"¥${s.total.toLocaleString()}","¥${s.paid.toLocaleString()}","¥${s.change.toLocaleString()}","${s.items.map(it => it.name + '¥' + it.price).join(' / ')}"\n`;
+    csv += `${i+1},${s.time},${typeName},"¥${s.total.toLocaleString()}","¥${s.paid.toLocaleString()}","¥${s.change.toLocaleString()}","${s.items.map(it => it.name + '¥' + it.price).join(' / ')}",${s.isHalfPrice ? '教員半額' : (s.salePct ? 'タイムセール' + s.salePct + '%OFF' : '')}\n`;
   });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], {type: 'text/csv;charset=utf-8;'}));
@@ -985,6 +1090,7 @@ function playSound(type) {
 renderCart();
 updateHeader();
 setCustomerType('parent');
+applyTimeSaleUI();
 </script>
 
 <script>
