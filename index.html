@@ -461,7 +461,7 @@ body.sale-mode .sale-banner{display:block}
 <div id="page-settings" class="content" style="display:none">
   <div class="settings-block">
     <div class="section-label">タイムセール</div>
-    <div style="font-size:13px;color:var(--text-muted);line-height:1.8;margin-bottom:10px">割引率を入れて開始すると、レジの合計金額が割り引かれます。<br>※教員の半額とは重ねません（教員は半額のまま）。</div>
+    <div style="font-size:13px;color:var(--text-muted);line-height:1.8;margin-bottom:10px">割引率を入れて開始すると、レジの合計金額が割り引かれます。<br>※教員は半額です。ただし割引率が<b>50%より大きい</b>ときは、教員にもタイムセールの割引率を適用します。</div>
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
       <span style="font-size:14px;font-weight:700">割引率</span>
       <input class="sale-input" id="salePctInput" type="number" inputmode="numeric" min="1" max="99" placeholder="20" oninput="onSalePctInput()">
@@ -520,18 +520,29 @@ let saleOn = !!timeSale.on;
 let salePct = parseInt(timeSale.pct) || 0;
 let saleUniform = !!timeSale.uniform; // 制服もセール対象にするか（初期値：対象外）
 function isUniformItem(it) { return String(it.name || '').indexOf('制服') !== -1; }
-// 現在適用中の割引率（教員の半額が優先。タイムセールとは重ねない）
-function activeSalePct() { return (saleOn && !isHalfPrice && salePct > 0) ? salePct : 0; }
+// 現在適用中のセール割引率
+// 教員は半額。ただしセールが50%より大きく、半額より安くなるときだけセールを適用する
+function saleCalc(subtotal, pct) {
+  const base = saleBase();
+  return (subtotal - base) + Math.floor(base * (100 - pct) / 100);
+}
+function activeSalePct() {
+  const raw = (saleOn && salePct > 0) ? salePct : 0;
+  if (!raw) return 0;
+  if (!isHalfPrice) return raw;
+  if (raw <= 50) return 0;
+  const subtotal = cart.reduce((s, i) => s + i.price, 0);
+  return saleCalc(subtotal, raw) < Math.floor(subtotal / 2) ? raw : 0;
+}
 // セール対象の金額（制服を対象外にしている場合は除く）
 function saleBase() {
   return cart.reduce((s, i) => s + ((saleUniform || !isUniformItem(i)) ? i.price : 0), 0);
 }
 function calcTotal(subtotal) {
-  if (isHalfPrice) return Math.floor(subtotal / 2);
   const pct = activeSalePct();
-  if (!pct) return subtotal;
-  const base = saleBase();
-  return (subtotal - base) + Math.floor(base * (100 - pct) / 100);
+  if (pct) return saleCalc(subtotal, pct);
+  if (isHalfPrice) return Math.floor(subtotal / 2);
+  return subtotal;
 }
 // 実際に割引が効いている割引率（対象商品がないときは0）
 function appliedSalePct() { return (activeSalePct() && saleBase() > 0) ? activeSalePct() : 0; }
@@ -728,12 +739,12 @@ function renderCart() {
           <button class="cart-delete" onclick="removeItem(${i})">✕</button>
         </div>`).join('');
   const label = document.getElementById('totalLabel');
-  if (isHalfPrice && cart.length > 0) {
+  if (isHalfPrice && !activeSalePct() && cart.length > 0) {
     label.innerHTML = '合計 <span style="font-size:11px;opacity:0.7">（定価 ¥' + subtotal.toLocaleString() + ' → 半額）</span>';
   } else if (activeSalePct() && cart.length > 0) {
     const excluded = (!saleUniform && cart.some(isUniformItem)) ? '・制服は対象外' : '';
     label.innerHTML = appliedSalePct()
-      ? '合計 <span style="font-size:11px;opacity:0.7">（定価 ¥' + subtotal.toLocaleString() + ' → ' + activeSalePct() + '%OFF' + excluded + '）</span>'
+      ? '合計 <span style="font-size:11px;opacity:0.7">（定価 ¥' + subtotal.toLocaleString() + ' → ' + activeSalePct() + '%OFF' + (isHalfPrice ? '・教員にも適用' : '') + excluded + '）</span>'
       : '合計 <span style="font-size:11px;opacity:0.7">（セール対象なし' + excluded + '）</span>';
   } else {
     label.textContent = '合計金額';
@@ -829,7 +840,7 @@ function renderHistory() {
       </div>
       <div class="history-total">¥${s.total.toLocaleString()}</div>
       <div class="history-items-list">${s.items.map(it => `${it.name} ¥${it.price}`).join(' · ')}</div>
-      <div class="history-change">お釣り ¥${s.change.toLocaleString()}${s.isHalfPrice ? ' <span style="color:#52b788">👩‍🏫 教員半額</span>' : ''}${s.salePct ? ' <span style="color:#d9480f">🔥 タイムセール' + s.salePct + '%OFF</span>' : ''}</div>
+      <div class="history-change">お釣り ¥${s.change.toLocaleString()}${(s.isHalfPrice && !s.salePct) ? ' <span style="color:#52b788">👩‍🏫 教員半額</span>' : ''}${s.salePct ? ' <span style="color:#d9480f">🔥 タイムセール' + s.salePct + '%OFF</span>' : ''}</div>
       <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${
         s.customerType === 'community' ? '🏘️ 地域の方' :
         s.customerType === 'teacher' ? '👩‍🏫 教員' : '👫 保護者'
@@ -994,7 +1005,7 @@ function exportCSV() {
   let csv = '取引番号,時刻,客層,合計,お預かり,お釣り,商品,割引\n';
   sales.forEach((s, i) => {
     const typeName = typeLabels[s.customerType || 'parent'];
-    csv += `${i+1},${s.time},${typeName},"¥${s.total.toLocaleString()}","¥${s.paid.toLocaleString()}","¥${s.change.toLocaleString()}","${s.items.map(it => it.name + '¥' + it.price).join(' / ')}",${s.isHalfPrice ? '教員半額' : (s.salePct ? 'タイムセール' + s.salePct + '%OFF' : '')}\n`;
+    csv += `${i+1},${s.time},${typeName},"¥${s.total.toLocaleString()}","¥${s.paid.toLocaleString()}","¥${s.change.toLocaleString()}","${s.items.map(it => it.name + '¥' + it.price).join(' / ')}",${s.salePct ? 'タイムセール' + s.salePct + '%OFF' : (s.isHalfPrice ? '教員半額' : '')}\n`;
   });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], {type: 'text/csv;charset=utf-8;'}));
